@@ -29,7 +29,7 @@
   ];
   /** تقويم ميلادي بأرقام لاتينية في كل اللغات، حتى لا تختلط التواريخ. */
   const locale = () => ({
-    ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB', tl: 'fil-PH',
+    ar: 'ar-SA-u-ca-gregory-nu-latn', en: 'en-GB',
   }[window.WekadI18n.lang] || 'ar-SA-u-ca-gregory-nu-latn');
 
   const weekdayName = (index) => new Intl.DateTimeFormat(locale(), { weekday: 'long' })
@@ -489,7 +489,7 @@
 
   function itemLabel(it) {
     const lang = window.WekadI18n.lang;
-    return (lang === 'en' && it.label_en) || (lang === 'tl' && it.label_tl) || it.label_ar;
+    return (lang === 'en' && it.label_en) || it.label_ar;
   }
 
   async function fetchChecklist() {
@@ -524,8 +524,6 @@
               <input name="ar" value="${esc(it.label_ar)}" required></label>
             <label class="f"><span>${t('itemEn')}</span>
               <input name="en" dir="ltr" value="${esc(it.label_en || '')}"></label>
-            <label class="f"><span>${t('itemTl')}</span>
-              <input name="tl" dir="ltr" value="${esc(it.label_tl || '')}"></label>
             <label class="f"><span>${t('unit')}</span>
               <select name="unit">${unitOptions(it.unit)}</select></label>
             <label class="f"><span>${t('defaultQty')}</span>
@@ -542,7 +540,7 @@
         return `
         <div class="staff-row">
           <span class="staff-mail">${esc(it.label_ar)}</span>
-          <span class="staff-state" dir="ltr">${esc(it.label_en || '—')} · ${esc(it.label_tl || '—')}</span>
+          <span class="staff-state" dir="ltr">${esc(it.label_en || '—')}</span>
           ${qtyBadge}
           <button class="btn btn-ghost btn-sm" data-move="${it.id}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>↑</button>
           <button class="btn btn-ghost btn-sm" data-move="${it.id}" data-dir="1" ${i === rows.length - 1 ? 'disabled' : ''}>↓</button>
@@ -1219,7 +1217,14 @@
         `)}
 
         ${fs(4, t('s4Order'), `
-          ${ff(t('fPackage'), inp('package_name', 'text', r.package_name), { wide: true })}
+          ${ff(t('fService'), sel('service', [['counter', cat() ? cat().name('counter') : 'counter'], ['flask', cat() ? cat().name('flask') : 'flask']], r.service || 'counter'))}
+          ${ff(t('fPkgPick'), `<select name="package_id" data-pkg>${pkgOptions(r.service || 'counter', currentPkgId(r))}</select>`)}
+          <label class="ff" data-custom-cups ${currentPkgId(r) === 'custom' ? '' : 'hidden'}>
+            <span class="ff-l">${t('fCups')}</span>
+            ${currentPkgId(r) === 'custom'
+              ? inp('custom_cups', 'number', r.custom_cups || (String(r.package_name || '').match(/(\d+)/) || [])[1] || '', ' min="50" step="10"')
+              : inp('custom_cups', 'number', '', ' min="50" step="10" disabled')}
+          </label>
           ${ff(t('fBaristas'), inp('included_baristas', 'number', r.included_baristas, ' min="0" max="20"'))}
           ${ff(t('fBaristasF'), inp('female_baristas', 'number', femaleOf(r), ' min="0" max="20"'))}
           ${ff(t('fCustomReq'), area('custom_request', r.custom_request), { wide: true })}
@@ -1250,6 +1255,25 @@
           ${ff(t('fNotes'), area('notes', r.notes, 3), { wide: true })}
         `)}
       </div>`;
+  }
+
+  /** الباقة الحالية للطلب كمعرّف: p100 · custom · f1. يقرأ الطلبات القديمة من اسم الباقة. */
+  function currentPkgId(r) {
+    if (r.custom_cups || /مخصص/.test(r.package_name || '')) return 'custom';
+    if (r.package_id) return r.package_id;
+    const m = String(r.package_name || '').match(/(\d+)/);
+    return r.service === 'flask' ? 'f1' : (m ? `p${m[1]}` : '');
+  }
+
+  /** خيارات الباقة حسب الخدمة: أكواب للركن، وعدد حافظات للحافظات. */
+  function pkgOptions(service, current) {
+    const c = cat();
+    if (!c) return '';
+    const opts = service === 'flask'
+      ? c.FLASKS.map((id) => [id, c.name(id)])
+      : [...c.PACKAGES.map((n) => [`p${n}`, `${n} ${c.unit('كوب')}`]), ['custom', c.name('custom')]];
+    return [['', '—'], ...opts].map(([v, text]) =>
+      `<option value="${esc(v)}" ${v === current ? 'selected' : ''}>${esc(text)}</option>`).join('');
   }
 
   /** يحدّث تلوين الخانات المطلوبة الفاضية أثناء الكتابة. */
@@ -1381,6 +1405,23 @@
     }
   }
 
+  /** الخدمة والباقة من القائمتين، واسم الباقة يُبنى منهما كما يبنيه الموقع. */
+  function packageFields(data) {
+    const c = cat();
+    const service = String(data.get('service') || 'counter');
+    const id = String(data.get('package_id') || '');
+    if (!id) return { service };
+    if (id === 'custom') {
+      const cups = Number(data.get('custom_cups')) || null;
+      return { service, package_id: 'custom', custom_cups: cups,
+        package_name: `${c ? c.NAMES.custom.ar : 'باقة مخصصة'} — ${cups || 0} كوب` };
+    }
+    if (service === 'flask') {
+      return { service, package_id: id, custom_cups: null, package_name: c && c.NAMES[id] ? c.NAMES[id].ar : id };
+    }
+    return { service, package_id: id, custom_cups: null, package_name: `${id.slice(1)} كوب` };
+  }
+
   /** حفظ نموذج التفاصيل اليدوية وتحديث الصف في الذاكرة بلا إعادة تحميل كاملة. */
   async function submitFill(form) {
     const id = form.dataset.fill;
@@ -1450,7 +1491,7 @@
       ...(data.has('payment_method') ? { payment_method: text('payment_method') } : {}),
       company: text('company'),
       vat: text('vat'),
-      package_name: text('package_name'),
+      ...packageFields(data),
       custom_request: text('custom_request'),
       notes: text('notes'),
       items,
@@ -2461,7 +2502,7 @@
         const saved = await fetchProfileLang();
         if (saved && saved !== window.WekadI18n.lang) {
           window.WekadI18n.setLang(saved);
-          $$('.lang-pick').forEach((sel) => { sel.value = saved; });
+          $$('.lang-pick').forEach((sel) => { sel.value = window.WekadI18n.lang; });
         }
       }
 
@@ -2512,6 +2553,8 @@
 
   // ---------- الربط ----------
   document.addEventListener('DOMContentLoaded', async () => {
+    // اللغة المحفوظة تُطبَّق من أول تحميل (الاتجاه والنصوص الثابتة)، لا بعد تغييرها يدوياً
+    if (window.WekadI18n.lang !== 'ar') window.WekadI18n.setLang(window.WekadI18n.lang);
     if (!cfg.SUPABASE_URL) { showLogin('لم تُضبط إعدادات قاعدة البيانات.'); return; }
 
     /**
@@ -2995,12 +3038,11 @@
       const ok = await addItem({
         label_ar: ar,
         label_en: $('#item-en').value.trim(),
-        label_tl: $('#item-tl').value.trim(),
         unit: $('#item-unit').value,
         default_qty: qty === '' ? null : Number(qty),
       });
       if (!ok) { err.textContent = t('failSave'); err.hidden = false; return; }
-      ['#item-ar', '#item-en', '#item-tl', '#item-qty'].forEach((sel) => { $(sel).value = ''; });
+      ['#item-ar', '#item-en', '#item-qty'].forEach((sel) => { $(sel).value = ''; });
       renderItems();
     });
 
@@ -3027,7 +3069,6 @@
       const ok = await updateItem(id, {
         label_ar: String(f.get('ar')).trim(),
         label_en: String(f.get('en')).trim(),
-        label_tl: String(f.get('tl')).trim(),
         unit: f.get('unit'),
         default_qty: qty === '' ? null : Number(qty),
       });
@@ -3058,7 +3099,21 @@
       drawerDirty = true;
       refreshReq(e.target.closest('form.fill'));
     }));
-    $('#order-drawer').addEventListener('change', (e) => refreshReq(e.target.closest('form.fill')));
+    $('#order-drawer').addEventListener('change', (e) => {
+      const form = e.target.closest('form.fill');
+      // خانة الأكواب للباقة المخصصة فقط؛ وهي مخفية تُعطَّل حتى لا تمنع الحفظ
+      const showCups = (on) => {
+        const box = $('[data-custom-cups]', form);
+        box.hidden = !on;
+        $('input', box).disabled = !on;
+      };
+      if (form && e.target.name === 'service') {
+        $('[data-pkg]', form).innerHTML = pkgOptions(e.target.value, '');
+        showCups(false);
+      }
+      if (form && e.target.name === 'package_id') showCups(e.target.value === 'custom');
+      refreshReq(form);
+    });
 
     document.addEventListener('click', async (e) => {
       if (e.target.closest('[data-drawer-close]')) { closeDrawer(); return; }
