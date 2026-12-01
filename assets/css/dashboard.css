@@ -1631,3 +1631,31 @@ a.btn { text-decoration: none; }
   #rep-table tfoot td { background: none; border: 0; }
   #rep-table tfoot td:first-child { grid-column: 1 / -1; }
 }
+
+/* ---------- التقرير الشامل ---------- */
+.rep-mode { display: inline-flex; gap: 0.25rem; padding: 0.25rem; background: var(--surface-2); border: 1px solid var(--line); border-radius: 999px; margin-block-end: 1rem; }
+.rep-mode-btn { border: 0; background: none; font: inherit; font-size: 0.86rem; padding: 0.45rem 1.1rem; border-radius: 999px; color: var(--ink-muted); cursor: pointer; }
+.rep-mode-btn.on { background: var(--surface); color: inherit; font-weight: 700; box-shadow: 0 1px 2px rgba(0,0,0,.08); }
+.rep-hint { font-size: 0.82rem; color: var(--ink-muted); max-width: 70ch; line-height: 1.8; margin-block: 0 1rem; }
+.rep-sec { font-size: 1rem; font-weight: 700; margin-block: 1.4rem 0.6rem; }
+#rep-full .panels { margin-block: 1.2rem; }
+.rep-tag { display: inline-block; font-size: 0.68rem; padding: 0.05rem 0.45rem; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); color: var(--ink-muted); }
+.rep-tbl tr.row-main { cursor: pointer; }
+.rep-tbl tfoot td { border-block-start: 2px solid var(--line); background: var(--surface-2); padding: 0.8rem 0.85rem; }
+.rep-tbl tfoot .muted { color: var(--ink-muted); font-size: 0.76rem; }
+@media (max-width: 767px) {
+  .rep-tbl { min-width: 0; display: block; }
+  .rep-tbl thead { display: none; }
+  .rep-tbl tbody, .rep-tbl tfoot { display: grid; gap: var(--sp-2); }
+  .rep-tbl tr { display: grid; grid-template-columns: 1fr 1fr; gap: 0.1rem 0.9rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--sp-3); }
+  .rep-tbl td { display: block; border: 0; padding: 0.35rem 0; min-width: 0; }
+  .rep-tbl tbody td::before { content: attr(data-label); display: block; font-size: 0.7rem; color: var(--ink-muted); }
+  .rep-tbl tfoot td { background: none; border: 0; }
+  .rep-tbl tfoot td:first-child { grid-column: 1 / -1; }
+}
+@media print {
+  .side, #side, .rep-mode, .rep-controls, .sync-row, .topbar, header.top { display: none !important; }
+  .page:not(.on) { display: none !important; }
+  #rep-full .panels { display: grid; grid-template-columns: 1fr 1fr; }
+  .rep-sec, .panel { break-inside: avoid; }
+}
