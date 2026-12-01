@@ -1971,8 +1971,12 @@
     const upcoming = live.filter((r) => eventDay(r) && eventDay(r) >= today).length;
 
     const month = $('#rep-month').value;
+    const isFull = repMode === 'full';
     $('#rep-title').innerHTML = `${esc(month ? monthName(month) : `${repState.from} — ${repState.to}`)}
-      <span>· ${t('basisEvent')}</span>`;
+      <span>· ${isFull ? t('repFull') : t('basisEvent')}</span>`;
+    $('#rep-full').hidden = !isFull;
+    $('#rep-kpis').hidden = isFull;
+    if (isFull) renderFull();
 
     $('#rep-kpis').innerHTML = [
       kpi(t('repOrders'), n0(live.length), '', t('sUpNPast', { u: n0(upcoming), p: n0(live.length - upcoming) }), true),
@@ -2033,6 +2037,297 @@
       { h: t('thRemaining'),   t: 'money', w: 14, v: (r) => (r.status === 'cancelled' ? null : remainingOf(r)), z: money },
     ];
     writeSheet(reportRows(), cols, `wekad-report-${repState.from}_${repState.to}`, t('pReport'));
+  }
+
+  // ---------- التقرير الشامل ----------
+  // كل نشاط الفترة: الطلبات اللي وصلت فيها (ولو مناسبتها بشهر لاحق)، ومناسبات
+  // الفترة، والمبالغ المحصّلة فيها، والزوار وخطوات الحجز، مع مقارنة بالفترة السابقة.
+  let repMode = 'normal';
+  const createdDay = (r) => (r.created_at ? ymdLocal(new Date(r.created_at)) : '');
+  const inSpan = (d, a, z) => Boolean(d) && d >= a && d <= z;
+
+  /** حدود الفترة السابقة بنفس عدد الأيام، قبلها مباشرة. */
+  function prevSpan(from, to) {
+    const a = new Date(`${from}T12:00:00`);
+    const z = new Date(`${to}T12:00:00`);
+    const days = Math.round((z - a) / 86400000) + 1;
+    const pz = new Date(a); pz.setDate(pz.getDate() - 1);
+    const pa = new Date(pz); pa.setDate(pa.getDate() - (days - 1));
+    return { from: ymdLocal(pa), to: ymdLocal(pz), days };
+  }
+
+  /** كل أرقام التقرير الشامل لفترة واحدة. */
+  function fullData(from, to) {
+    const received = allOrders.filter((r) => inSpan(createdDay(r), from, to))
+      .sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    const events = allOrders.filter((r) => inSpan(eventDay(r), from, to));
+    const payments = allOrders.filter((r) => Number(r.deposit) > 0 && inSpan(dateOnly(r.deposit_date), from, to))
+      .sort((a, b) => String(a.deposit_date).localeCompare(String(b.deposit_date)));
+    const visits = allVisits.filter((v) => inSpan(v.created_at ? ymdLocal(new Date(v.created_at)) : '', from, to));
+    const live = (list) => list.filter((r) => r.status !== 'cancelled');
+    const total = (list) => list.reduce((s, r) => s + (Number(r.total) || 0), 0);
+    const recLive = live(received);
+    const evLive = live(events);
+    return {
+      from, to, received, events, payments, visits,
+      recCount: received.length,
+      recLater: recLive.filter((r) => eventDay(r) && eventDay(r) > to).length,
+      recSame: recLive.filter((r) => inSpan(eventDay(r), from, to)).length,
+      recCancelled: received.length - recLive.length,
+      recValue: total(recLive),
+      recWon: received.filter((r) => WON.includes(r.status)),
+      evCount: evLive.length,
+      evValue: total(evLive),
+      evWonValue: total(events.filter((r) => WON.includes(r.status))),
+      evLeft: evLive.reduce((s, r) => s + remainingOf(r), 0),
+      collected: payments.reduce((s, r) => s + (Number(r.deposit) || 0), 0),
+      s: summarise(received),
+      tr: summariseTraffic(visits),
+    };
+  }
+
+  function renderFull() {
+    const { from, to } = repState;
+    const d = fullData(from, to);
+    const p = prevSpan(from, to);
+    const pd = fullData(p.from, p.to);
+    const vs = (now, before, fallback) => deltaHtml(now, before) || fallback || '';
+    const wonValue = d.recWon.reduce((s, r) => s + (Number(r.total) || 0), 0);
+    const pWonValue = pd.recWon.reduce((s, r) => s + (Number(r.total) || 0), 0);
+
+    $('#full-kpis-orders').innerHTML = [
+      kpi(t('fkReceived'), n0(d.recCount), '', vs(d.recCount, pd.recCount, t('fsReceivedSub')), true),
+      kpi(t('fkLater'), n0(d.recLater), '', t('fkLaterSub')),
+      kpi(t('fkSame'), n0(d.recSame), '', t('fkSameSub')),
+      kpi(t('fkConfirmed'), n0(d.recWon.length), '', t('sOfAll', { n: d.recCount ? Math.round((d.recWon.length / d.recCount) * 100) : 0 })),
+      kpi(t('fkEvents'), n0(d.evCount), '', vs(d.evCount, pd.evCount, t('sExclCancelled'))),
+      kpi(t('repCancelled'), n0(d.recCancelled), '', t('fReceivedNote')),
+    ].join('');
+
+    $('#full-kpis-money').innerHTML = [
+      kpi(t('fkWonValue'), n0(wonValue), t('sar'), vs(wonValue, pWonValue, t('fkWonValueSub')), true),
+      kpi(t('fkRecValue'), n0(d.recValue), t('sar'), t('fkRecValueSub')),
+      kpi(t('fkCollected'), n0(d.collected), t('sar'), vs(d.collected, pd.collected, t('fkCollectedSub'))),
+      kpi(t('fkEvValue'), n0(d.evValue), t('sar'), t('fkEvValueSub')),
+      kpi(t('repLeft'), n0(d.evLeft), t('sar'), t('fkEvLeftSub')),
+      kpi(t('kAvg'), n0(d.s.avg), t('sar'), t('sForConfirmed')),
+    ].join('');
+
+    const tr = d.tr;
+    const days = p.days || 1;
+    $('#full-kpis-traffic').innerHTML = [
+      kpi(t('kVisitors'), n0(tr.visitors), '', vs(tr.visitors, pd.tr.visitors, t('sSessions', { n: n0(tr.sessions) })), true),
+      kpi(t('kViews'), n0(tr.views), '', t('sPerSession', { n: tr.perSession.toFixed(1) })),
+      kpi(t('kStarted'), n0(tr.started), '', t('sOfSessions', { n: tr.startRate.toFixed(0) })),
+      kpi(t('kFinished'), n0(tr.finished), '', t('sOfStarted', { n: tr.finishRate.toFixed(0) })),
+      kpi(t('kV2O'), `${tr.overall.toFixed(1)}%`, '', t('sOverallConv')),
+      kpi(t('kAvgVisitors'), n0(tr.visitors / days), '', t('fkPerDay')),
+    ].join('');
+
+    const s = d.s;
+    $('#full-kpis-ops').innerHTML = [
+      kpi(t('kCups'), n0(s.cups), '', t('sPkgTimesDays')),
+      kpi(t('kSweets'), n0(s.sweets), t('sar'), t('sSweetRate', { n: s.sweetRate.toFixed(0) })),
+      kpi(t('kAddons'), n0(s.addons), t('sar'), t('sExtraBarista')),
+      kpi(t('kBaristas'), n0(s.baristas), '', t('sFreeWithOrders')),
+      kpi(t('kLead'), Math.round(s.avgLead), t('day'), t('sBetweenOrderEvent')),
+      kpi(t('kCompanies'), `${s.companyRate.toFixed(0)}%`, '', t('sOfAllOrders')),
+    ].join('');
+
+    // يومي: زوار مميّزون + طلبات مستلمة لكل يوم من الفترة
+    const list = [];
+    for (let x = new Date(`${from}T12:00:00`), i = 0; ymdLocal(x) <= to && i < 92; x.setDate(x.getDate() + 1), i += 1) list.push(ymdLocal(x));
+    const views = d.visits.filter((v) => v.event === 'page_view');
+    const dv = list.map((k) => new Set(views.filter((v) => ymdLocal(new Date(v.created_at)) === k).map((v) => v.visitor)).size);
+    const dorders = list.map((k) => d.received.filter((r) => createdDay(r) === k));
+    const max = Math.max(1, ...dv, ...dorders.map((o) => o.length));
+    const step = list.length > 20 ? 5 : 2;
+    $('#full-daily').innerHTML = list.map((k, i) => `
+      <div class="col" title="${k} · ${dv[i]} ${t('visitorsLegend')} · ${dorders[i].length} ${t('ordersLegend')}">
+        <span class="pair">
+          <span class="col-bar bar-visitors" style="height:${(dv[i] / max) * 120}px"></span>
+          <span class="col-bar bar-orders" style="height:${(dorders[i].length / max) * 120}px"></span>
+        </span>
+        <span class="col-lbl">${i % step === 0 ? Number(k.slice(8)) : ''}</span>
+      </div>`).join('');
+    $('#full-axis-a').textContent = list[0] || '';
+    $('#full-axis-b').textContent = list[list.length - 1] || '';
+    $('#full-daily-note').innerHTML =
+      `<span class="lg"><i style="background:var(--ramp-1)"></i>${t('visitorsLegend')} <b class="num">${n0(tr.visitors)}</b></span>
+       <span class="lg"><i style="background:var(--ramp-4)"></i>${t('ordersLegend')} <b class="num">${n0(d.recCount)}</b></span>`;
+
+    // الطلبات المستلمة موزّعة على شهر مناسبتها
+    const evm = new Map();
+    d.received.forEach((r) => {
+      const k = eventDay(r) ? eventDay(r).slice(0, 7) : '';
+      const name = k ? monthName(k) : t('fNoDate');
+      evm.set(name, (evm.get(name) || 0) + 1);
+    });
+    renderBars($('#full-evmonth'), [...evm.entries()].sort((a, b) => b[1] - a[1]), '');
+
+    const funnel = funnelCounts(d.visits);
+    const top = funnel[0]?.[1] || 0;
+    $('#full-funnel').innerHTML = !top ? `<p class="empty">${t('noData')}</p>` : funnel.map(([label, n], i) => `
+      <div class="bar-row"><span class="name">${label}</span>
+        <span class="val num">${n0(n)} · ${Math.round((n / top) * 100)}%</span>
+        <span class="bar-track"><span class="bar-fill" style="width:${(n / top) * 100}%;background:var(--ramp-${Math.min(5, 1 + Math.floor(i / 2))})"></span></span>
+      </div>`).join('');
+
+    renderBars($('#full-status'), Object.keys(STATUS_KEYS)
+      .map((k) => [statusName(k), d.received.filter((r) => r.status === k).length])
+      .filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]), '');
+    renderBars($('#full-sources'), tally(views, (v) => (v.source ? [{ key: v.source, qty: 1 }] : []), 10), '');
+    renderBars($('#full-devices'), tally(views, (v) => (v.device ? [{ key: v.device === 'mobile' ? 'Mobile' : 'Desktop', qty: 1 }] : [])), '');
+    const rec = d.received;
+    renderBars($('#full-packages'), tally(rec, (r) => (r.package_name ? [{ key: r.package_name, qty: 1 }] : [])), '');
+    renderBars($('#full-desserts'), tally(rec, (r) => itemsOf(r).filter((i) => i.kind === 'dessert').map((i) => ({ key: i.name, qty: i.qty }))), '');
+    renderBars($('#full-addons'), tally(rec, (r) => itemsOf(r).filter((i) => i.kind === 'addon').map((i) => ({ key: i.name, qty: i.qty }))), '');
+    renderBars($('#full-cities'), tally(rec, (r) => (r.city ? [{ key: cityName(r.city) || r.city, qty: 1 }] : [])), '');
+    renderBars($('#full-cities-rev'), tally(d.recWon, (r) => (r.city ? [{ key: cityName(r.city) || r.city, qty: Number(r.total || 0) }] : [])), t('sar'));
+    renderBars($('#full-client'), tally(rec, (r) => [{ key: r.client_type === 'company' ? t('company') : t('individual'), qty: 1 }]), '');
+    renderBars($('#full-weekdays'), tally(d.events.filter((r) => eventDay(r)),
+      (r) => [{ key: weekdayName(new Date(`${eventDay(r)}T12:00:00`).getDay()), qty: 1 }], 7), '');
+
+    // جدول الطلبات المستلمة
+    const recBody = $('#full-received tbody');
+    recBody.innerHTML = !rec.length ? `<tr><td colspan="8"><p class="empty">${t('repEmpty')}</p></td></tr>`
+      : rec.map((r) => {
+        const ev = eventDay(r);
+        const later = ev && ev > to;
+        return `<tr class="row-main${r.status === 'cancelled' ? ' is-cancelled' : ''}" data-open="${r.id}" tabindex="0">
+          <td data-label="${t('thCreated')}" class="tab">${esc(createdDay(r))}</td>
+          <td data-label="${t('thRef')}"><span class="ref">${esc(r.ref)}</span></td>
+          <td data-label="${t('thCustomer')}">${esc(r.customer_name || '—')}</td>
+          <td data-label="${t('thPackage')}">${esc(packageLabel(r))}</td>
+          <td data-label="${t('fEventDate')}" class="tab">${esc(ev || '—')}${later ? ` <span class="rep-tag">${t('fLaterTag')}</span>` : ''}</td>
+          <td data-label="${t('thStatus')}">${statusPill(r.status)}</td>
+          <td data-label="${t('thTotal')}" class="num">${n2(r.total)}</td>
+          <td data-label="${t('thDeposit')}" class="num">${r.deposit ? n2(r.deposit) : '—'}</td>
+        </tr>`;
+      }).join('');
+    $('#full-received tfoot').innerHTML = rec.length ? `<tr><td colspan="6"><b>${t('repTotal')}</b> <span class="muted">${t('sExclCancelled')}</span></td>
+      <td class="num"><b>${n2(d.recValue)}</b></td>
+      <td class="num"><b>${n2(rec.filter((r) => r.status !== 'cancelled').reduce((a, r) => a + (Number(r.deposit) || 0), 0))}</b></td></tr>` : '';
+
+    const pays = d.payments;
+    $('#full-payments tbody').innerHTML = !pays.length ? `<tr><td colspan="7"><p class="empty">${t('fNoPayments')}</p></td></tr>`
+      : pays.map((r) => `<tr class="row-main" data-open="${r.id}" tabindex="0">
+          <td data-label="${t('thDepositDate')}" class="tab">${dateOnly(r.deposit_date)}</td>
+          <td data-label="${t('thRef')}"><span class="ref">${esc(r.ref)}</span></td>
+          <td data-label="${t('thCustomer')}">${esc(r.customer_name || '—')}</td>
+          <td data-label="${t('fEventDate')}" class="tab">${esc(eventDay(r) || '—')}</td>
+          <td data-label="${t('thTotal')}" class="num">${n2(r.total)}</td>
+          <td data-label="${t('thDeposit')}" class="num">${n2(r.deposit)}</td>
+          <td data-label="${t('thRemaining')}" class="num">${n2(remainingOf(r))}</td>
+        </tr>`).join('');
+    $('#full-payments tfoot').innerHTML = pays.length ? `<tr><td colspan="5"><b>${t('repTotal')}</b></td>
+      <td class="num"><b>${n2(d.collected)}</b></td><td></td></tr>` : '';
+  }
+
+  /** التقرير الشامل كملف إكسل بعدة أوراق. */
+  function exportFull() {
+    const XLSX = window.XLSX;
+    const { from, to } = repState;
+    const d = fullData(from, to);
+    const file = `wekad-full-report-${from}_${to}`;
+    if (!XLSX) return exportCsvFallback(d.received, exportColumns(), file);
+    const money = '#,##0.00';
+    const wb = XLSX.utils.book_new();
+    wb.Workbook = { Views: [{ RTL: window.WekadI18n.lang === 'ar' }] };
+    const add = (ws, name) => XLSX.utils.book_append_sheet(wb, ws, name.slice(0, 31));
+    const pairs = (rows, head) => {
+      const ws = XLSX.utils.aoa_to_sheet([head, ...rows]);
+      ws['!cols'] = head.map((_, i) => ({ wch: i ? 14 : 34 }));
+      return ws;
+    };
+    const s = d.s;
+    const tr = d.tr;
+    const wonValue = d.recWon.reduce((a, r) => a + (Number(r.total) || 0), 0);
+    add(pairs([
+      [t('repFull'), `${from} — ${to}`],
+      [],
+      [t('fkReceived'), d.recCount], [t('fkLater'), d.recLater], [t('fkSame'), d.recSame],
+      [t('fkConfirmed'), d.recWon.length], [t('repCancelled'), d.recCancelled], [t('fkEvents'), d.evCount],
+      [],
+      [t('fkWonValue'), wonValue], [t('fkRecValue'), d.recValue], [t('fkCollected'), d.collected],
+      [t('fkEvValue'), d.evValue], [t('repLeft'), d.evLeft], [t('kAvg'), Math.round(s.avg)],
+      [],
+      [t('kVisitors'), tr.visitors], [t('kViews'), tr.views], [t('kStarted'), tr.started],
+      [t('kFinished'), tr.finished], [t('kV2O'), `${tr.overall.toFixed(1)}%`],
+      [],
+      [t('kCups'), s.cups], [t('kSweets'), s.sweets], [t('kAddons'), s.addons], [t('kBaristas'), s.baristas],
+      [t('kLead'), Math.round(s.avgLead)], [t('kCompanies'), `${s.companyRate.toFixed(0)}%`],
+    ], [t('fShSummary'), '']), t('fShSummary'));
+
+    // نبني ورقة بنفس منطق writeSheet لكن بدون حفظ ملف
+    const sheetOf = (rows, cols) => {
+      const aoa = [cols.map((c) => c.h)];
+      rows.forEach((r) => aoa.push(cols.map((c) => {
+        const raw = c.v(r);
+        if (raw === null || raw === undefined || raw === '') return '';
+        if (c.t === 'date') return excelSerial(raw, /h/.test(c.z || '')) ?? '';
+        if (c.t === 'money' || c.t === 'num') { const n = Number(raw); return Number.isFinite(n) ? n : ''; }
+        return String(raw);
+      })));
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!cols'] = cols.map((c) => ({ wch: c.w }));
+      cols.forEach((c, ci) => {
+        for (let ri = 1; ri <= rows.length; ri += 1) {
+          const cell = ws[XLSX.utils.encode_cell({ r: ri, c: ci })];
+          if (!cell || cell.v === '') continue;
+          if (c.t === 'date') { cell.t = 'n'; cell.z = c.z || 'yyyy-mm-dd'; }
+          else if (c.z) cell.z = c.z;
+          else if (c.t === 'txt') cell.t = 's';
+        }
+      });
+      return ws;
+    };
+    const orderCols = [
+      { h: t('thCreated'),   t: 'date',  w: 17, v: (r) => r.created_at, z: 'yyyy-mm-dd hh:mm' },
+      { h: t('thRef'),       t: 'txt',   w: 12, v: (r) => r.ref },
+      { h: t('thCustomer'),  t: 'txt',   w: 22, v: (r) => r.customer_name },
+      { h: t('fPhone'),      t: 'txt',   w: 14, v: (r) => r.phone },
+      { h: t('thPackage'),   t: 'txt',   w: 18, v: (r) => packageLabel(r) },
+      { h: t('city'),        t: 'txt',   w: 11, v: (r) => cityName(r.city) },
+      { h: t('fEventDate'),  t: 'date',  w: 12, v: (r) => eventDay(r) },
+      { h: t('status'),      t: 'txt',   w: 10, v: (r) => statusName(r.status) },
+      { h: t('thTotal'),     t: 'money', w: 14, v: (r) => r.total, z: money },
+      { h: t('thDeposit'),   t: 'money', w: 14, v: (r) => r.deposit, z: money },
+      { h: t('thDepositDate'), t: 'date', w: 13, v: (r) => r.deposit_date },
+      { h: t('thRemaining'), t: 'money', w: 14, v: (r) => (r.status === 'cancelled' ? null : remainingOf(r)), z: money },
+    ];
+    add(sheetOf(d.received, orderCols), t('fShReceived'));
+    add(sheetOf(d.events.slice().sort((a, b) => eventDay(a).localeCompare(eventDay(b))), orderCols), t('fShEvents'));
+    add(sheetOf(d.payments, orderCols), t('fShPayments'));
+
+    // يومي
+    const views = d.visits.filter((v) => v.event === 'page_view');
+    const dayRows = [];
+    for (let x = new Date(`${from}T12:00:00`); ymdLocal(x) <= to; x.setDate(x.getDate() + 1)) {
+      const k = ymdLocal(x);
+      const vv = views.filter((v) => ymdLocal(new Date(v.created_at)) === k);
+      const oo = d.received.filter((r) => createdDay(r) === k);
+      dayRows.push([k, new Set(vv.map((v) => v.visitor)).size, vv.length, oo.length,
+        oo.filter((r) => r.status !== 'cancelled').reduce((a, r) => a + (Number(r.total) || 0), 0)]);
+    }
+    add(pairs(dayRows, [t('fShDay'), t('kVisitors'), t('kViews'), t('fkReceived'), t('fkRecValue')]), t('fShDaily'));
+
+    const list = (entries, head) => pairs(entries.map(([k, v]) => [k, v]), head);
+    add(list(funnelCounts(d.visits), [t('chFunnel'), t('fShSessions')]), t('chFunnel'));
+    add(list(tally(views, (v) => (v.source ? [{ key: v.source, qty: 1 }] : []), 50), [t('chSources'), t('kViews')]), t('chSources'));
+    add(list(tally(views, (v) => (v.device ? [{ key: v.device, qty: 1 }] : []), 10), [t('chDevices'), t('kViews')]), t('chDevices'));
+    add(list(tally(d.received, (r) => (r.package_name ? [{ key: r.package_name, qty: 1 }] : []), 50), [t('chTopPkg'), t('repOrders')]), t('chTopPkg'));
+    add(list(tally(d.received, (r) => itemsOf(r).filter((i) => i.kind === 'dessert').map((i) => ({ key: i.name, qty: i.qty })), 50), [t('chTopSweets'), t('fShQty')]), t('chTopSweets'));
+    add(list(tally(d.received, (r) => itemsOf(r).filter((i) => i.kind === 'addon').map((i) => ({ key: i.name, qty: i.qty })), 50), [t('chAddons'), t('fShQty')]), t('chAddons'));
+    add(list(tally(d.received, (r) => (r.city ? [{ key: cityName(r.city) || r.city, qty: 1 }] : []), 50), [t('city'), t('repOrders')]), t('fShCities'));
+
+    XLSX.writeFile(wb, `${file}.xlsx`, { compression: true });
+  }
+
+  function setRepMode(mode) {
+    repMode = mode === 'full' ? 'full' : 'normal';
+    $$('.rep-mode-btn').forEach((b) => b.classList.toggle('on', b.dataset.repmode === repMode));
+    renderReport();
   }
 
   /** تقرير المدفوعات كملف إكسل مستقل. */
@@ -2694,7 +2989,9 @@
       Object.assign(repState, { from, to });
       renderReport();
     }));
-    $('#rep-export')?.addEventListener('click', exportReport);
+    $('#rep-export')?.addEventListener('click', () => (repMode === 'full' ? exportFull() : exportReport()));
+    $('#rep-print')?.addEventListener('click', () => window.print());
+    $$('.rep-mode-btn').forEach((b) => b.addEventListener('click', () => setRepMode(b.dataset.repmode)));
 
     $('#range-apply')?.addEventListener('click', () => {
       let from = $('#range-from').value;
