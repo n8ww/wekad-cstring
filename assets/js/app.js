@@ -543,7 +543,7 @@
     }
     if (PANES[state.step] === 'service' && isCustom()) {
       const cups = Number(state.customCups);
-      if (!cups || cups < 50) return 'أقل باقة مخصصة ٥٠ كوباً — اكتب عدداً من ٥٠ فأكثر.';
+      if (!cups || cups < 25) return 'أقل باقة مخصصة ٢٥ كوباً — اكتب عدداً من ٢٥ فأكثر.';
       if (cups > 5000) return 'عدد الأكواب كبير جداً — تواصل معنا مباشرة.';
       if (state.customRequest.trim().length < 10) return 'اكتب وصفاً قصيراً لما تحتاجه.';
     }
