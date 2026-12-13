@@ -1225,8 +1225,8 @@
           <label class="ff" data-custom-cups ${currentPkgId(r) === 'custom' ? '' : 'hidden'}>
             <span class="ff-l">${t('fCups')}</span>
             ${currentPkgId(r) === 'custom'
-              ? inp('custom_cups', 'number', r.custom_cups || (String(r.package_name || '').match(/(\d+)/) || [])[1] || '', ' min="50" step="10"')
-              : inp('custom_cups', 'number', '', ' min="50" step="10" disabled')}
+              ? inp('custom_cups', 'number', r.custom_cups || (String(r.package_name || '').match(/(\d+)/) || [])[1] || '', ' min="25" step="1"')
+              : inp('custom_cups', 'number', '', ' min="25" step="1" disabled')}
           </label>
           ${ff(t('fBaristas'), inp('included_baristas', 'number', r.included_baristas, ' min="0" max="20"'))}
           ${ff(t('fBaristasF'), inp('female_baristas', 'number', femaleOf(r), ' min="0" max="20"'))}
