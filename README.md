@@ -451,6 +451,7 @@ wekad/
 ├── supabase-setup.sql      إنشاء جدول الطلبات (الأصل)
 ├── supabase-roles.sql      الصلاحيات وعرض الموظف (الأصل)
 ├── supabase-auto-block.sql إقفال اليوم تلقائياً عند ٣ حجوزات
+├── supabase-payer.sql      اسم صاحب الحساب المحوَّل منه + تاريخ السداد الكامل (ديسمبر ٢٠٢٦)
 ├── supabase-update.sql     المدفوعات + حماية الطلبات + تنظيف (أكتوبر ٢٠٢٦)
 ├── deploy.sh               رفع أي تعديل بأمر واحد
 ├── CNAME                   النطاق المخصص wekad.store

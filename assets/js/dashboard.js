@@ -1241,6 +1241,8 @@
           ${ff(t('fAgreed'), inp('total', 'number', r.total, ' min="0" step="0.01"'), { req: true, empty: !Number(r.total) })}
           ${ff(t('fDeposit'), inp('deposit', 'number', r.deposit, ' min="0" step="0.01"'))}
           ${ff(t('fDepositDate'), inp('deposit_date', 'date', r.deposit_date))}
+          ${'payer_name' in r ? ff(t('fPayerName'), inp('payer_name', 'text', r.payer_name, ' maxlength="120" autocomplete="off"'), { hint: t('hPayerName') }) : ''}
+          ${'paid_full_date' in r ? ff(t('fPaidFullDate'), inp('paid_full_date', 'date', r.paid_full_date)) : ''}
           ${'payment_method' in r ? ff(t('payMethod'), sel('payment_method',
             [['', '—'], ...Object.entries(PAY_KEYS).map(([k, key]) => [k, t(key)])], r.payment_method)) : ''}
           ${ff(t('fRemaining'), `<input type="text" value="${esc(n2(remainingOf(r)))} ${t('sar')}" disabled>`)}
@@ -1489,6 +1491,8 @@
       client_type: text('client_type') || 'individual',
       // الخانة تُرسل فقط إن كانت موجودة في القاعدة، وإلا فشل الحفظ كله
       ...(data.has('payment_method') ? { payment_method: text('payment_method') } : {}),
+      ...(data.has('payer_name') ? { payer_name: text('payer_name') } : {}),
+      ...(data.has('paid_full_date') ? { paid_full_date: data.get('paid_full_date') } : {}),
       company: text('company'),
       vat: text('vat'),
       ...packageFields(data),
@@ -1810,6 +1814,8 @@
             <div><dt>${t('thTotal')}</dt><dd class="num">${n2(r.total)} ${t('sar')}${d ? ` <span class="disc">−${d.pct}%</span>` : ''}</dd></div>
             <div><dt>${t('thDeposit')}</dt><dd class="num">${r.deposit ? `${n2(r.deposit)} ${t('sar')}` : '—'}</dd></div>
             <div><dt>${t('thRemaining')}</dt><dd class="num">${n2(remainingOf(r))} ${t('sar')}</dd></div>
+            ${r.payer_name ? `<div><dt>${t('thPayer')}</dt><dd>${esc(r.payer_name)}</dd></div>` : ''}
+            ${r.paid_full_date ? `<div><dt>${t('thPaidFullDate')}</dt><dd class="tab">${dateOnly(r.paid_full_date)}</dd></div>` : ''}
             <div><dt>${t('thBaristas')}</dt><dd>${baristaMix(r)}</dd></div>
             ${r.payment_method ? `<div><dt>${t('payMethod')}</dt><dd>${payMethodName(r)}</dd></div>` : ''}
           </section>
@@ -1891,7 +1897,7 @@
     ].join('');
 
     $('#pay-body').innerHTML = !rows.length
-      ? `<tr><td colspan="8" class="empty">${t('payEmpty')}</td></tr>`
+      ? `<tr><td colspan="10" class="empty">${t('payEmpty')}</td></tr>`
       : rows.map((r) => {
         const st = payStateOf(r);
         return `<tr class="row-main" data-open="${r.id}" tabindex="0">
@@ -1901,7 +1907,9 @@
           <td data-label="${t('thTotal')}" class="num">${n2(r.total)}</td>
           <td data-label="${t('thDeposit')}" class="num">${r.deposit ? n2(r.deposit) : '—'}</td>
           <td data-label="${t('thDepositDate')}" class="tab">${dateOnly(r.deposit_date)}</td>
+          <td data-label="${t('thPayer')}">${esc(r.payer_name || '—')}</td>
           <td data-label="${t('thRemaining')}" class="num">${n2(remainingOf(r))}</td>
+          <td data-label="${t('thPaidFullDate')}" class="tab">${dateOnly(r.paid_full_date)}</td>
           <td data-label="${t('thPayState')}"><span class="pay-pill pay-${st.key}">${st.label}</span>
             ${st.key !== 'full' && Number(r.total) > 0 ? `<button type="button" class="btn btn-paid btn-sm" data-paid="${r.id}">${t('markPaid')}</button>` : ''}</td>
         </tr>`;
@@ -2048,6 +2056,8 @@
       { h: t('thTotal'),       t: 'money', w: 14, v: (r) => r.total, z: money },
       { h: t('thDeposit'),     t: 'money', w: 14, v: (r) => r.deposit, z: money },
       { h: t('thDepositDate'), t: 'date',  w: 13, v: (r) => r.deposit_date },
+      { h: t('thPayer'),       t: 'txt',   w: 24, v: (r) => r.payer_name },
+      { h: t('thPaidFullDate'), t: 'date', w: 14, v: (r) => r.paid_full_date },
       { h: t('thRemaining'),   t: 'money', w: 14, v: (r) => remainingOf(r), z: money },
       { h: t('thPayState'),    t: 'txt',   w: 14, v: (r) => payStateOf(r).label },
     ];
@@ -2096,6 +2106,8 @@
       { h: t('thTotal'),     t: 'money', w: 14, v: (r) => r.total, z: money },
       { h: t('thDeposit'),     t: 'money', w: 13, v: (r) => r.deposit, z: money },
       { h: t('thDepositDate'), t: 'date',  w: 13, v: (r) => r.deposit_date },
+      { h: t('thPayer'),       t: 'txt',   w: 24, v: (r) => r.payer_name },
+      { h: t('thPaidFullDate'), t: 'date', w: 14, v: (r) => r.paid_full_date },
       { h: t('thRemaining'),   t: 'money', w: 13, v: (r) => remainingOf(r), z: money },
       { h: t('thPayState'),    t: 'txt',   w: 14, v: (r) => payStateOf(r).label },
       { h: t('payMethod'),     t: 'txt',   w: 13, v: (r) => (r.payment_method ? payMethodName(r) : '') },
@@ -3118,7 +3130,8 @@
     document.addEventListener('click', async (e) => {
       if (e.target.closest('[data-drawer-close]')) { closeDrawer(); return; }
 
-      // «تم الدفع كاملاً»: العربون = الإجمالي، بتاريخ اليوم
+      // «تم الدفع كاملاً»: المحوَّل = الإجمالي، وتاريخ السداد الكامل اليوم.
+      // تاريخ العربون المسجَّل لا يُمس؛ وبدون الخانة الجديدة يبقى السلوك القديم.
       const paidBtn = e.target.closest('[data-paid]');
       if (paidBtn) {
         const id = paidBtn.dataset.paid;
@@ -3127,7 +3140,9 @@
         const inDrawer = String(drawerId) === String(id);
         if (inDrawer && drawerDirty && !confirm(t('unsaved'))) return;
         paidBtn.disabled = true;
-        const fields = { deposit: Number(row.total) || 0, deposit_date: todayIso() };
+        const fields = 'paid_full_date' in row
+          ? { deposit: Number(row.total) || 0, deposit_date: row.deposit_date || todayIso(), paid_full_date: todayIso() }
+          : { deposit: Number(row.total) || 0, deposit_date: todayIso() };
         const result = await patchOrder(id, fields);
         paidBtn.disabled = false;
         if (!result.ok) { alert(t('failSave')); return; }
